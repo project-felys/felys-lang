@@ -1,7 +1,4 @@
-mod builder;
 mod cfg;
-mod context;
-mod meta;
-mod fault;
-
-pub use builder::*;
+mod desugar;
+mod error;
+mod resolver;

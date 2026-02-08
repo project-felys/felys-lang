@@ -1,7 +1,6 @@
 use crate::demiurge::codegen::copies::Copy;
-use crate::demiurge::Reg;
-use crate::utils::function::Function;
-use crate::utils::ir::{Instruction, Label, Terminator, Var};
+use crate::utils::bytecode::Reg;
+use crate::utils::function::{Function, Instruction, Label, Terminator, Var};
 use std::cmp::{max, Reverse};
 use std::collections::hash_map::Entry;
 use std::collections::{BinaryHeap, HashMap};
@@ -24,9 +23,10 @@ struct Context {
 impl Context {
     fn define(&mut self, var: &Var, index: usize) {
         self.defs.entry(*var).or_insert(index);
+        self.uses.entry(*var).or_insert(index);
     }
 
-    fn using(&mut self, var: &Var, index: usize) {
+    fn extend(&mut self, var: &Var, index: usize) {
         match self.uses.entry(*var) {
             Entry::Occupied(mut e) => {
                 let last = max(index, *e.get());
@@ -40,17 +40,21 @@ impl Context {
 }
 
 impl Function {
-    pub fn allocate(&self, copies: &HashMap<Label, Vec<Copy>>) -> (HashMap<Var, Reg>, usize) {
-        let ctx = self.precompute(copies);
+    pub fn allocate(
+        &self,
+        rpo: &[Label],
+        copies: &HashMap<Label, Vec<Copy>>,
+    ) -> (HashMap<Var, Reg>, Reg) {
+        let ctx = self.precompute(copies, rpo);
         let mut intervals = ctx
             .uses
             .iter()
-            .map(|(var, last)| (*var, ctx.defs[var], *last))
+            .map(|(var, last)| (*var, *ctx.defs.get(var).unwrap(), *last))
             .collect::<Vec<_>>();
         intervals.sort_by_key(|(_, start, _)| *start);
 
         let mut active = BinaryHeap::<Reverse<(Var, Reg)>>::new();
-        let mut used = 1;
+        let mut used = 0;
         let mut registers = Vec::new();
         let mut mapping = HashMap::new();
 
@@ -73,31 +77,27 @@ impl Function {
             active.push(Reverse((end, reg)));
         }
 
-        (mapping, used - 1)
+        (mapping, used)
     }
 
-    fn precompute(&self, copies: &HashMap<Label, Vec<Copy>>) -> Context {
+    fn precompute(&self, copies: &HashMap<Label, Vec<Copy>>, rpo: &[Label]) -> Context {
         let mut ctx = Context::default();
         let mut anchors = HashMap::new();
         let mut loops = Vec::new();
 
         let mut index = 0;
-        for i in self.args.clone() {
-            ctx.defs.insert(i, index);
-            index += 1;
-        }
-        for label in self.rpo() {
-            anchors.insert(label, index);
-            let fragment = self.get(label).unwrap();
+        for label in rpo {
+            anchors.insert(*label, index);
+            let fragment = self.get(*label).unwrap();
             for (idx, instruction) in fragment.instructions.iter().enumerate() {
                 instruction.du(index, &mut ctx);
-                ctx.indices.insert((label, Id::Ins(idx)), index);
+                ctx.indices.insert((*label, Id::Ins(idx)), index);
                 index += 1;
             }
-            if let Some(copy) = copies.get(&label) {
+            if let Some(copy) = copies.get(label) {
                 for (idx, copy) in copy.iter().enumerate() {
                     copy.du(index, &mut ctx);
-                    ctx.indices.insert((label, Id::Copy(idx)), index);
+                    ctx.indices.insert((*label, Id::Copy(idx)), index);
                     index += 1;
                 }
             }
@@ -106,14 +106,13 @@ impl Function {
                 .as_ref()
                 .unwrap()
                 .du(index, &mut ctx, &mut anchors, &mut loops);
-            ctx.indices.insert((label, Id::Term), index);
-
+            ctx.indices.insert((*label, Id::Term), index);
             index += 1;
         }
 
         for (start, end) in loops {
             for (var, last) in ctx.uses.iter_mut() {
-                let def = ctx.defs[var];
+                let def = *ctx.defs.get(var).unwrap();
                 if def < start && *last >= start {
                     *last = max(*last, end);
                 }
@@ -131,29 +130,29 @@ impl Instruction {
             | Instruction::Unpack(dst, src, _)
             | Instruction::Unary(dst, _, src) => {
                 ctx.define(dst, index);
-                ctx.using(src, index);
+                ctx.extend(src, index);
             }
 
             Instruction::Binary(dst, lhs, _, rhs) | Instruction::Index(dst, lhs, rhs) => {
                 ctx.define(dst, index);
-                ctx.using(lhs, index);
-                ctx.using(rhs, index);
+                ctx.extend(lhs, index);
+                ctx.extend(rhs, index);
             }
             Instruction::Call(dst, src, args) | Instruction::Method(dst, src, _, args) => {
                 ctx.define(dst, index);
-                ctx.using(src, index);
+                ctx.extend(src, index);
                 for arg in args {
-                    ctx.using(arg, index);
+                    ctx.extend(arg, index);
                 }
             }
             Instruction::List(dst, args) | Instruction::Tuple(dst, args) => {
                 ctx.define(dst, index);
                 for arg in args {
-                    ctx.using(arg, index);
+                    ctx.extend(arg, index);
                 }
             }
-            Instruction::Group(dst, _)
-            | Instruction::Function(dst, _)
+            Instruction::Arg(dst, _)
+            | Instruction::Pointer(dst, _, _)
             | Instruction::Load(dst, _) => {
                 ctx.define(dst, index);
             }
@@ -177,12 +176,12 @@ impl Terminator {
 
         match self {
             Terminator::Branch(var, yes, no) => {
-                ctx.using(var, index);
+                ctx.extend(var, index);
                 extend(yes);
                 extend(no);
             }
             Terminator::Return(var) => {
-                ctx.using(var, index);
+                ctx.extend(var, index);
             }
             Terminator::Jump(target) => {
                 extend(target);
@@ -194,6 +193,6 @@ impl Terminator {
 impl Copy {
     fn du(&self, index: usize, ctx: &mut Context) {
         ctx.define(&self.0, index);
-        ctx.using(&self.1, index);
+        ctx.extend(&self.1, index);
     }
 }

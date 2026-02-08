@@ -1,6 +1,5 @@
-use crate::demiurge::fault::Fault;
-use crate::utils::function::{Fragment, Function, Phi};
-use crate::utils::ir::{Const, Instruction, Label, Terminator, Var};
+use crate::demiurge::error::Error;
+use crate::utils::function::{Const, Fragment, Function, Instruction, Label, Phi, Terminator, Var};
 use std::collections::{HashMap, HashSet, VecDeque};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -66,17 +65,14 @@ enum Id {
 }
 
 impl Function {
-    pub fn analyze(&self) -> Result<Meta, Fault> {
+    pub fn analyze(&self) -> Result<Meta, Error> {
         let mut usage = HashMap::new();
-        for (label, fragment) in self.safe() {
+        for (label, fragment) in self.iter() {
             fragment.usage(label, &mut usage);
         }
 
         let mut meta = Meta::new(self.vars);
         meta.flow.push_back((Label::Entry, Label::Entry));
-        for var in self.args.clone() {
-            meta.update(var, Lattice::Bottom);
-        }
 
         while !meta.flow.is_empty() || !meta.ssa.is_empty() {
             while let Some((pred, label)) = meta.flow.pop_front() {
@@ -115,12 +111,15 @@ impl Function {
                 }
             }
         }
+        if !meta.visited.contains(&Label::Exit) {
+            return Err(Error::ExitBlockUnreachable);
+        }
         Ok(meta)
     }
 }
 
 impl Fragment {
-    fn analyze(&self, label: Label, meta: &mut Meta) -> Result<(), Fault> {
+    fn analyze(&self, label: Label, meta: &mut Meta) -> Result<(), Error> {
         for phi in self.phis.iter() {
             phi.analyze(label, meta)?;
         }
@@ -147,7 +146,7 @@ impl Fragment {
 }
 
 impl Phi {
-    fn analyze(&self, label: Label, meta: &mut Meta) -> Result<(), Fault> {
+    fn analyze(&self, label: Label, meta: &mut Meta) -> Result<(), Error> {
         let mut new = Lattice::Top;
         for (pred, var) in self.inputs.iter() {
             if meta.edges.contains(&(*pred, label)) {
@@ -167,7 +166,7 @@ impl Phi {
 }
 
 impl Instruction {
-    fn analyze(&self, meta: &mut Meta) -> Result<(), Fault> {
+    fn analyze(&self, meta: &mut Meta) -> Result<(), Error> {
         match self {
             Instruction::Load(var, c) => meta.update(*var, Lattice::Const(c.clone())),
             Instruction::Binary(var, lhs, op, rhs) => {
@@ -186,15 +185,15 @@ impl Instruction {
                 };
                 meta.update(*var, new);
             }
-            Instruction::Field(dst, _, _)
+            Instruction::Arg(dst, _)
+            | Instruction::Field(dst, _, _)
             | Instruction::Unpack(dst, _, _)
-            | Instruction::Function(dst, _)
             | Instruction::Call(dst, _, _)
             | Instruction::List(dst, _)
             | Instruction::Tuple(dst, _)
             | Instruction::Index(dst, _, _)
             | Instruction::Method(dst, _, _, _)
-            | Instruction::Group(dst, _) => meta.update(*dst, Lattice::Bottom),
+            | Instruction::Pointer(dst, _, _) => meta.update(*dst, Lattice::Bottom),
         }
         Ok(())
     }
@@ -218,13 +217,13 @@ impl Instruction {
             Instruction::List(_, args) | Instruction::Tuple(_, args) => {
                 args.iter().for_each(update);
             }
-            Instruction::Group(_, _) | Instruction::Function(_, _) | Instruction::Load(_, _) => {}
+            Instruction::Arg(_, _) | Instruction::Pointer(_, _, _) | Instruction::Load(_, _) => {}
         }
     }
 }
 
 impl Terminator {
-    fn analyze(&self, label: Label, meta: &mut Meta) -> Result<(), Fault> {
+    fn analyze(&self, label: Label, meta: &mut Meta) -> Result<(), Error> {
         match self {
             Terminator::Branch(cond, yes, no) => {
                 let val = meta.get(*cond);

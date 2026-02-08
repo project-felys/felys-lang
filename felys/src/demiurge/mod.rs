@@ -1,8 +1,4 @@
-mod bytecode;
-
 mod codegen;
+mod error;
 mod eval;
-mod optimize;
-mod fault;
-
-pub use bytecode::*;
+mod optimization;

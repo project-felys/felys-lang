@@ -1,19 +1,8 @@
-use crate::demiurge::fault::Fault;
-use crate::demiurge::Demiurge;
+use crate::demiurge::error::Error;
 use crate::utils::function::Function;
 
-impl Demiurge {
-    pub fn optimize(mut self, limit: usize) -> Result<Self, String> {
-        for function in self.fns.values_mut() {
-            function.optimize(limit).map_err(|e| e.recover())?;
-        }
-        self.main.optimize(limit).map_err(|e| e.recover())?;
-        Ok(self)
-    }
-}
-
 impl Function {
-    fn optimize(&mut self, limit: usize) -> Result<(), Fault> {
+    pub fn optimize(&mut self, limit: usize) -> Result<(), Error> {
         for _ in 0..limit {
             let mut changed = false;
             let meta = self.analyze()?;

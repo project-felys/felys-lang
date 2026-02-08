@@ -1,12 +1,11 @@
 use crate::utils::ast::Lit;
-use crate::cyrene::fault::Fault;
-use crate::utils::function::{Function, Phi};
-use crate::utils::ir::{Const, Instruction, Label, Terminator, Var};
+use crate::utils::function::{Const, Function, Instruction, Label, Phi, Terminator, Var};
 use std::collections::{HashMap, HashSet};
 
+#[derive(Default)]
 pub struct Context {
     pub cursor: Label,
-    pub cache: HashMap<Lit, Const>,
+    pub consts: HashMap<Lit, Const>,
     ids: usize,
     f: Function,
     defs: HashMap<Label, HashMap<Id, Var>>,
@@ -22,22 +21,6 @@ pub enum Id {
 }
 
 impl Context {
-    pub fn new(args: usize) -> Self {
-        Self {
-            cursor: Label::Entry,
-            cache: Default::default(),
-            ids: 0,
-            f: Function::new(args),
-            defs: Default::default(),
-            incompleted: Default::default(),
-            sealed: Default::default(),
-        }
-    }
-
-    pub fn export(self) -> Function {
-        self.f
-    }
-
     pub fn id(&mut self) -> Id {
         let id = self.ids;
         self.ids += 1;
@@ -53,67 +36,91 @@ impl Context {
     }
 
     pub fn push(&mut self, instruction: Instruction) {
-        let fragment = self.f.modify(self.cursor).unwrap();
+        let fragment = self.f.get_mut(self.cursor).unwrap();
         if fragment.terminator.is_some() {
             return;
         }
         fragment.instructions.push(instruction);
     }
 
-    pub fn jump(&mut self, to: Label) {
-        let fragment = self.f.modify(self.cursor).unwrap();
+    fn dead(&self) -> bool {
+        if self.cursor == Label::Entry {
+            return false;
+        }
+
+        if self.sealed.contains(&self.cursor)
+            && let Some(frag) = self.f.get(self.cursor)
+            && frag.predecessors.is_empty()
+        {
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn jump(&mut self, to: Label) -> bool {
+        if self.dead() {
+            return false;
+        }
+        let fragment = self.f.get_mut(self.cursor).unwrap();
         if fragment.terminator.is_some() {
-            return;
+            return false;
         }
         fragment.terminator = Some(Terminator::Jump(to));
         let cursor = self.cursor;
-        self.f.modify(to).unwrap().predecessors.push(cursor);
+        self.f.get_mut(to).unwrap().predecessors.push(cursor);
+        true
     }
 
     pub fn branch(&mut self, cond: Var, to: Label, or: Label) {
-        let fragment = self.f.modify(self.cursor).unwrap();
+        if self.dead() {
+            return;
+        }
+        let fragment = self.f.get_mut(self.cursor).unwrap();
         if fragment.terminator.is_some() {
             return;
         }
         fragment.terminator = Some(Terminator::Branch(cond, to, or));
         let cursor = self.cursor;
-        self.f.modify(to).unwrap().predecessors.push(cursor);
-        self.f.modify(or).unwrap().predecessors.push(cursor);
+        self.f.get_mut(to).unwrap().predecessors.push(cursor);
+        self.f.get_mut(or).unwrap().predecessors.push(cursor);
     }
 
     pub fn ret(&mut self, var: Var) {
-        let fragment = self.f.modify(self.cursor).unwrap();
+        if self.dead() {
+            return;
+        }
+        let fragment = self.f.get_mut(self.cursor).unwrap();
         if fragment.terminator.is_some() {
             return;
         }
         fragment.terminator = Some(Terminator::Return(var));
     }
 
-    pub fn phi(&mut self, label: Label, var: Var, inputs: Vec<(Label, Var)>) {
-        let phi = Phi { var, inputs };
-        self.f.modify(label).unwrap().phis.push(phi);
+    fn phi(&mut self, var: Var, id: Id, predecessors: Vec<Label>) -> Option<Phi> {
+        let mut phi = Phi {
+            var,
+            inputs: Vec::new(),
+        };
+        for pred in predecessors {
+            let v = self.lookup(pred, id)?;
+            phi.inputs.push((pred, v))
+        }
+        Some(phi)
     }
 
-    pub fn seal(&mut self, label: Label) -> Result<(), Fault> {
+    pub fn seal(&mut self, label: Label) {
         if self.sealed.contains(&label) {
-            return Ok(());
+            return;
         }
         if let Some(phis) = self.incompleted.remove(&label) {
-            let preds = self.f.get(label).unwrap().predecessors.clone();
+            let predecessors = self.f.get(label).unwrap().predecessors.clone();
             for (key, var) in phis {
-                let mut operands = Vec::new();
-                for pred in preds.clone() {
-                    let v = self.lookup(pred, key).ok_or(match key {
-                        Id::Interned(x) => Fault::ValueNotDefined(x),
-                        _ => panic!(),
-                    })?;
-                    operands.push((pred, v));
-                }
-                self.phi(label, var, operands);
+                let phi = self.phi(var, key, predecessors.clone()).unwrap();
+                self.f.get_mut(label).unwrap().phis.push(phi);
             }
         }
         self.sealed.insert(label);
-        Ok(())
     }
 
     pub fn define(&mut self, label: Label, id: Id, value: Var) {
@@ -137,15 +144,17 @@ impl Context {
         } else {
             let var = self.f.var();
             self.define(label, id, var);
-            let mut operands = Vec::new();
-            for pred in predecessors {
-                let v = self.lookup(pred, id)?;
-                operands.push((pred, v));
-            }
-            self.phi(label, var, operands);
+            let phi = self.phi(var, id, predecessors)?;
+            self.f.get_mut(label).unwrap().phis.push(phi);
             var
         };
         self.define(label, id, var);
         Some(var)
+    }
+}
+
+impl From<Context> for Function {
+    fn from(value: Context) -> Self {
+        value.f
     }
 }

@@ -1,27 +1,31 @@
-use crate::utils::ir::Const;
+use crate::utils::function::Const;
 use std::fmt::{Display, Formatter};
 
-pub enum Fault {
+pub enum Error {
     BinaryOperation(&'static str, Const, Const),
     UnaryOperation(&'static str, Const),
     ConstantType(Const, &'static str),
+    ExitBlockUnreachable,
 }
 
-impl Fault {
-    pub fn recover(self) -> String {
+impl From<Error> for String {
+    fn from(value: Error) -> Self {
         let mut msg = "Demiurge: ".to_string();
-        match self {
-            Fault::BinaryOperation(op, lhs, rhs) => {
+        match value {
+            Error::BinaryOperation(op, lhs, rhs) => {
                 let s = format!("cannot apply `{op}` to `{lhs}` and `{rhs}`");
                 msg.push_str(&s);
             }
-            Fault::UnaryOperation(op, src) => {
+            Error::UnaryOperation(op, src) => {
                 let s = format!("cannot apply `{op}` to `{src}`");
                 msg.push_str(&s);
             }
-            Fault::ConstantType(c, ty) => {
+            Error::ConstantType(c, ty) => {
                 let s = format!("expecting `{c}` to be `{ty}`");
                 msg.push_str(&s);
+            }
+            Error::ExitBlockUnreachable => {
+                msg.push_str("infinite loop detected");
             }
         }
         msg.push('\n');
@@ -33,7 +37,7 @@ impl Display for Const {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Const::Int(x) => write!(f, "{}", x),
-            Const::Float(x) => write!(f, "{}", f64::from_bits(*x)),
+            Const::Float(x) => write!(f, "{}", f32::from_bits(*x)),
             Const::Bool(x) => write!(f, "{}", x),
             Const::Str(x) => write!(f, "\"{}\"", x),
         }
