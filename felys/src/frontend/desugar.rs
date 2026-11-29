@@ -3,7 +3,7 @@ use crate::frontend::error::Error;
 use crate::frontend::group::Group;
 use crate::frontend::namespace::Namespace;
 use crate::frontend::stage::{I, II};
-use crate::philia093::Interner;
+use crate::rspegen::Interner;
 use std::collections::HashMap;
 
 impl I {

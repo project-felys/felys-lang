@@ -1,7 +1,7 @@
 use crate::ast::{Block, Root};
 use crate::frontend::group::Group;
 use crate::frontend::namespace::Namespace;
-use crate::philia093::Interner;
+use crate::rspegen::Interner;
 use std::collections::HashMap;
 
 pub struct I {

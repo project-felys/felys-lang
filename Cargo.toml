@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["felys", "philia093"]
+members = ["felys", "rspegen"]
 
 [workspace.package]
 license = "MIT"

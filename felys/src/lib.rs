@@ -1,11 +1,11 @@
 mod ast;
 mod frontend;
 mod optimizer;
-mod philia093;
+mod rspegen;
 mod runtime;
 mod stdlib;
 
 pub use ast::{BinOp, UnaOp};
 pub use optimizer::stage::III;
-pub use philia093::PhiLia093;
+pub use rspegen::RsPegen;
 pub use runtime::object::Object;

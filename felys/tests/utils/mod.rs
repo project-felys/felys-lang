@@ -1,4 +1,4 @@
-use felys::{BinOp, III, Object, PhiLia093};
+use felys::{BinOp, III, Object, RsPegen};
 
 pub fn exec(
     args: Object,
@@ -25,7 +25,7 @@ pub fn exec(
 }
 
 fn compile(code: &str, o: usize) -> Result<[III; 2], String> {
-    let iii = PhiLia093::from(code.to_string())
+    let iii = RsPegen::from(code.to_string())
         .parse()?
         .desugar()?
         .codegen(o)?;

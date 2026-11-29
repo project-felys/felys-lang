@@ -8,7 +8,7 @@ use crate::frontend::stage::II;
 use crate::optimizer::bytecode::{Bytecode, Id, Index, Reg};
 use crate::optimizer::codegen::copies::Copy;
 use crate::optimizer::stage::{Callable, III};
-use crate::philia093::Interner;
+use crate::rspegen::Interner;
 use std::collections::HashMap;
 
 struct Context {

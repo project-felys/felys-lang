@@ -1,5 +1,5 @@
 use crate::frontend::cfg::function::Pointer;
-use crate::philia093::Interner;
+use crate::rspegen::Interner;
 use crate::stdlib::registry::STDLIB;
 use std::collections::HashMap;
 

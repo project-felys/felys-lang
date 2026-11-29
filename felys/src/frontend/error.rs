@@ -1,5 +1,5 @@
 use crate::ast::{Block, Chunk, Expr, Impl, Item, Lit};
-use crate::philia093::Interner;
+use crate::rspegen::Interner;
 
 pub enum Error {
     MainNotFound,

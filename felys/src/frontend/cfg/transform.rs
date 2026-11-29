@@ -3,7 +3,7 @@ use crate::frontend::cfg::context::{Context, Id};
 use crate::frontend::cfg::function::{Const, Function, Instruction, Label, Var};
 use crate::frontend::error::Error;
 use crate::frontend::resolver::Map;
-use crate::philia093::Interner;
+use crate::rspegen::Interner;
 
 type Stack = Vec<(Label, Label, Option<(Id, Option<bool>)>)>;
 

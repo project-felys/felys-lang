@@ -1,5 +1,5 @@
 use crate::ast::{AssOp, BinOp, Block, Bool, Chunk, Expr, Impl, Item, Lit, Pat, Stmt, UnaOp};
-use crate::philia093::Interner;
+use crate::rspegen::Interner;
 use std::fmt::{Display, Formatter, Write};
 
 impl Item {

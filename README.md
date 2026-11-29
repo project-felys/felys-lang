@@ -22,4 +22,4 @@ Distributed under the terms of the [LICENSE](LICENSE).
 
 ## Copyright
 
-© All rights reserved by FelysNeko
+Copyright (c) 2023 FelysNeko
